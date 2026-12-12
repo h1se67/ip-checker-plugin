@@ -18,6 +18,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -81,7 +82,14 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
             List<String> sameIp = new ArrayList<>(data.getStringList(key));
             if (!sameIp.contains(path)) sameIp.add(path);
             data.set(key, sameIp);
+            List<String> history = new ArrayList<>(data.getStringList(path + ".ipHistory"));
+            if (!history.contains(ip)) {
+                history.add(ip);
+                if (history.size() > 5) history.remove(0);
+                data.set(path + ".ipHistory", history);
+            }
         }
+        data.set(path + ".joins", data.getInt(path + ".joins") + 1);
         save();
         if (!data.contains(path + ".city")) locate(p, path);
         if (!data.contains(path + ".firstJoin")) {
@@ -206,6 +214,13 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
     }
 
     @EventHandler
+    public void onPack(PlayerResourcePackStatusEvent event) {
+        String path = event.getPlayer().getUniqueId().toString();
+        data.set(path + ".resourcePack", event.getStatus().name());
+        save();
+    }
+
+    @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         Player p = event.getPlayer();
         typing.remove(p.getUniqueId());
@@ -283,6 +298,12 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
         lines.add("Клиент: " + data.getString(id + ".client", "?")
                 + ", язык: " + data.getString(id + ".language", "?"));
         lines.add("Адрес входа: " + data.getString(id + ".address", "?"));
+        lines.add("Заходил раз: " + data.getInt(id + ".joins", 0)
+                + ", ресурспак: " + data.getString(id + ".resourcePack", "нет данных"));
+        List<String> ipHistory = data.getStringList(id + ".ipHistory");
+        if (ipHistory.size() > 1) {
+            lines.add("Менял IP (" + ipHistory.size() + "): возможен VPN или смена сети");
+        }
         List<String> alts = altsOf(id);
         if (!alts.isEmpty()) {
             lines.add("С этого же IP заходили: " + String.join(", ", alts));
