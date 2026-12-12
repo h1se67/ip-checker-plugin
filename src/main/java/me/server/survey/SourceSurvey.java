@@ -84,6 +84,7 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
         Bukkit.getScheduler().runTaskLater(this, () -> {
             if (!p.isOnline()) return;
             data.set(path + ".client", p.getClientBrandName());
+            data.set(path + ".device", device(p));
             data.set(path + ".language", p.locale().toLanguageTag());
             data.set(path + ".protocol", p.getProtocolVersion());
             data.set(path + ".viewDistance", p.getClientViewDistance());
@@ -150,6 +151,21 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onClick(InventoryClickEvent event) {
+        if (event.getInventory().getHolder() instanceof AdminMenu admin) {
+            event.setCancelled(true);
+            Player viewer = (Player) event.getWhoClicked();
+            if (!viewer.hasPermission("sourcesurvey.admin")) return;
+            int clicked = event.getRawSlot();
+            int index = admin.page * 45 + clicked;
+            if (clicked >= 0 && clicked < 45 && index < admin.ids.size()) {
+                info(admin.ids.get(index)).forEach(viewer::sendMessage);
+            } else if (clicked == 45 && admin.page > 0) {
+                Bukkit.getScheduler().runTask(this, () -> openAdmin(viewer, admin.page - 1));
+            } else if (clicked == 53 && (admin.page + 1) * 45 < admin.ids.size()) {
+                Bukkit.getScheduler().runTask(this, () -> openAdmin(viewer, admin.page + 1));
+            }
+            return;
+        }
         if (!(event.getInventory().getHolder() instanceof Menu)) return;
         event.setCancelled(true);
         int slot = event.getRawSlot();
@@ -166,7 +182,8 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onDrag(InventoryDragEvent event) {
-        if (event.getInventory().getHolder() instanceof Menu) event.setCancelled(true);
+        var holder = event.getInventory().getHolder();
+        if (holder instanceof Menu || holder instanceof AdminMenu) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -181,7 +198,12 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        typing.remove(event.getPlayer().getUniqueId());
+        Player p = event.getPlayer();
+        typing.remove(p.getUniqueId());
+        String path = p.getUniqueId().toString();
+        data.set(path + ".lastSeen", now());
+        data.set(path + ".minutes", p.getStatistic(org.bukkit.Statistic.PLAY_ONE_MINUTE) / 1200);
+        save();
     }
 
     private void answer(Player p, String text) {
@@ -192,37 +214,109 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
                 "sourcesurvey.admin");
     }
 
-    @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+    private static final class AdminMenu implements InventoryHolder {
+        private Inventory inventory;
+        private int page;
+        private List<String> ids;
+        @Override public Inventory getInventory() { return inventory; }
+    }
+
+    private static String now() {
+        return new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm").format(new Date());
+    }
+
+    private String device(Player p) {
+        try {
+            Class<?> api = Class.forName("org.geysermc.floodgate.api.FloodgateApi");
+            Object instance = api.getMethod("getInstance").invoke(null);
+            Object bedrock = api.getMethod("getPlayer", UUID.class).invoke(instance, p.getUniqueId());
+            if (bedrock != null) {
+                return "Bedrock: " + Class.forName("org.geysermc.floodgate.api.player.FloodgatePlayer")
+                        .getMethod("getDeviceOs").invoke(bedrock);
+            }
+        } catch (ReflectiveOperationException ignored) {
+            // Floodgate не установлен
+        }
+        String brand = String.valueOf(p.getClientBrandName()).toLowerCase(Locale.ROOT);
+        return brand.contains("geyser") ? "Bedrock (телефон, консоль или ПК)" : "Java (обычно ПК)";
+    }
+
+    private List<String> info(String id) {
+        Player online = Bukkit.getPlayer(UUID.fromString(id));
+        List<String> lines = new ArrayList<>();
+        lines.add("--- SourceSurvey v4: " + data.getString(id + ".name", "?") + " ---");
+        lines.add(online != null ? "Онлайн, пинг " + online.getPing() + " мс"
+                : "Не в сети, был: " + data.getString(id + ".lastSeen", "?"));
+        lines.add("Откуда узнал: " + data.getString(id + ".answer", "не ответил"));
+        lines.add("Страна: " + data.getString(id + ".country", "неизвестна")
+                + ", город: " + data.getString(id + ".city", "неизвестен"));
+        lines.add("Устройство: " + data.getString(id + ".device", "?"));
+        lines.add("Клиент: " + data.getString(id + ".client", "?")
+                + ", язык: " + data.getString(id + ".language", "?"));
+        lines.add("Адрес входа: " + data.getString(id + ".address", "?"));
+        lines.add("Первый вход: " + data.getString(id + ".firstJoin", "?"));
+        int minutes = online != null ? online.getStatistic(org.bukkit.Statistic.PLAY_ONE_MINUTE) / 1200
+                : data.getInt(id + ".minutes");
+        lines.add("Наиграно: " + minutes / 60 + " ч " + minutes % 60 + " мин");
+        return lines;
+    }
+
+    private Map<String, Integer> stats() {
         Map<String, Integer> stats = new TreeMap<>();
         for (String id : data.getKeys(false)) {
-            String name = data.getString(id + ".name", "?");
             String answer = data.getString(id + ".answer", "не ответил");
-            if (args.length > 0) {
-                if (name.equalsIgnoreCase(args[0])) {
-                    sender.sendMessage("--- SourceSurvey v3: " + name + " ---");
-                    sender.sendMessage("Первый вход: " + data.getString(id + ".firstJoin", "?")
-                            + ", наиграно минут (на момент входа): " + data.getInt(id + ".minutes"));
-                    sender.sendMessage("Клиент: " + data.getString(id + ".client", "?")
-                            + ", язык: " + data.getString(id + ".language", "?")
-                            + ", протокол: " + data.getInt(id + ".protocol"));
-                    sender.sendMessage("Пинг: " + data.getInt(id + ".ping")
-                            + " мс, прорисовка: " + data.getInt(id + ".viewDistance"));
-                    sender.sendMessage("Страна: " + data.getString(id + ".country", "неизвестна")
-                            + ", город: " + data.getString(id + ".city", "неизвестен"));
-                    sender.sendMessage(name + ": " + answer + ", адрес входа: "
-                            + data.getString(id + ".address", "неизвестен"));
+            stats.merge(answer.startsWith("Другое") ? "Другое" : answer, 1, Integer::sum);
+        }
+        return stats;
+    }
+
+    private ItemStack button(Material material, String title, List<String> lore) {
+        ItemStack item = new ItemStack(material);
+        item.editMeta(meta -> {
+            meta.displayName(Component.text(title, NamedTextColor.YELLOW));
+            meta.lore(lore.stream().map(line -> (Component) Component.text(line, NamedTextColor.GRAY)).toList());
+        });
+        return item;
+    }
+
+    private void openAdmin(Player viewer, int page) {
+        AdminMenu menu = new AdminMenu();
+        menu.page = page;
+        menu.ids = new ArrayList<>(data.getKeys(false));
+        // сначала те, кто сейчас в сети
+        menu.ids.sort(Comparator.comparing((String id) -> Bukkit.getPlayer(UUID.fromString(id)) == null));
+        menu.inventory = Bukkit.createInventory(menu, 54, Component.text("Игроки, стр. " + (page + 1)));
+        for (int i = 0; i < 45 && page * 45 + i < menu.ids.size(); i++) {
+            String id = menu.ids.get(page * 45 + i);
+            List<String> lines = info(id);
+            ItemStack head = button(Material.PLAYER_HEAD, data.getString(id + ".name", "?"),
+                    lines.subList(1, lines.size()));
+            head.editMeta(org.bukkit.inventory.meta.SkullMeta.class,
+                    meta -> meta.setOwningPlayer(Bukkit.getOfflinePlayer(UUID.fromString(id))));
+            menu.inventory.setItem(i, head);
+        }
+        menu.inventory.setItem(45, button(Material.ARROW, "Назад", List.of()));
+        menu.inventory.setItem(49, button(Material.BOOK, "Откуда приходят",
+                stats().entrySet().stream().map(e -> e.getKey() + ": " + e.getValue()).toList()));
+        menu.inventory.setItem(53, button(Material.ARROW, "Вперёд", List.of()));
+        viewer.openInventory(menu.inventory);
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length > 0) {
+            for (String id : data.getKeys(false)) {
+                if (data.getString(id + ".name", "").equalsIgnoreCase(args[0])) {
+                    info(id).forEach(sender::sendMessage);
                     return true;
                 }
-            } else {
-                String city = data.getString(id + ".city", "");
-                if (!city.isEmpty()) stats.merge("Город " + city, 1, Integer::sum);
-                stats.merge(answer.startsWith("Другое") ? "Другое" : answer, 1, Integer::sum);
             }
+            sender.sendMessage("Игрок не найден.");
+        } else if (sender instanceof Player p) {
+            openAdmin(p, 0);
+        } else {
+            stats().forEach((k, v) -> sender.sendMessage(k + ": " + v));
         }
-        if (args.length > 0) sender.sendMessage("Игрок не найден.");
-        else if (stats.isEmpty()) sender.sendMessage("Данных пока нет.");
-        else stats.forEach((k, v) -> sender.sendMessage(k + ": " + v));
         return true;
     }
 }
