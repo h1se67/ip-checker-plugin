@@ -1,0 +1,13 @@
+name: SourceSurvey
+version: '1.0'
+softdepend: [floodgate]
+main: me.server.survey.SourceSurvey
+api-version: '1.21.11'
+commands:
+  source:
+    description: Информация об игроках
+    usage: "/source [ник]"
+    permission: sourcesurvey.admin
+permissions:
+  sourcesurvey.admin:
+    default: op
