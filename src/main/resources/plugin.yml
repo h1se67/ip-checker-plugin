@@ -1,0 +1,12 @@
+name: SourceSurvey
+version: '1.0'
+main: me.server.survey.SourceSurvey
+api-version: '1.21.11'
+commands:
+  source:
+    description: Статистика, откуда пришли игроки
+    usage: "/source [ник]"
+    permission: sourcesurvey.admin
+permissions:
+  sourcesurvey.admin:
+    default: op
