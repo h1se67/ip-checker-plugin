@@ -230,6 +230,11 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
         @Override public Inventory getInventory() { return inventory; }
     }
 
+    private boolean isPlayerKey(String id) {
+        try { UUID.fromString(id); return true; }
+        catch (IllegalArgumentException e) { return false; }
+    }
+
     private String ipKey(String ip) {
         return "ips." + ip.replace('.', '_').replace(':', '-');
     }
@@ -292,6 +297,7 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
     private Map<String, Integer> stats() {
         Map<String, Integer> stats = new TreeMap<>();
         for (String id : data.getKeys(false)) {
+            if (!isPlayerKey(id)) continue;
             String answer = data.getString(id + ".answer", "не ответил");
             stats.merge(answer.startsWith("Другое") ? "Другое" : answer, 1, Integer::sum);
         }
@@ -310,7 +316,7 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
     private void openAdmin(Player viewer, int page) {
         AdminMenu menu = new AdminMenu();
         menu.page = page;
-        menu.ids = new ArrayList<>(data.getKeys(false));
+        menu.ids = new ArrayList<>(data.getKeys(false).stream().filter(this::isPlayerKey).toList());
         // сначала те, кто сейчас в сети
         menu.ids.sort(Comparator.comparing((String id) -> Bukkit.getPlayer(UUID.fromString(id)) == null));
         menu.inventory = Bukkit.createInventory(menu, 54, Component.text("Игроки, стр. " + (page + 1)));
@@ -344,6 +350,7 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length > 0) {
             for (String id : data.getKeys(false)) {
+                if (!isPlayerKey(id)) continue;
                 if (data.getString(id + ".name", "").equalsIgnoreCase(args[0])) {
                     info(id).forEach(sender::sendMessage);
                     return true;
