@@ -135,7 +135,8 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
         p.sendMessage(Component.text("Для статистики сервер определяет ваш город по IP через ip-api.com.",
                 NamedTextColor.GRAY));
         HttpRequest request = HttpRequest.newBuilder(URI.create(
-                "http://ip-api.com/json/" + ip.getHostAddress() + "?fields=status,country,city&lang=ru"))
+                "http://ip-api.com/json/" + ip.getHostAddress()
+                + "?fields=status,country,city,isp,org,proxy,hosting,mobile&lang=ru"))
                 .timeout(Duration.ofSeconds(5)).build();
         http.sendAsync(request, HttpResponse.BodyHandlers.ofString()).thenAccept(response -> {
             if (response.statusCode() != 200) return;
@@ -143,9 +144,18 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
             if (!"success".equals(json.get("status").getAsString())) return;
             String country = json.get("country").getAsString();
             String city = json.get("city").getAsString();
+            String isp = json.get("isp").getAsString();
+            String org = json.get("org").getAsString();
+            boolean proxy = json.get("proxy").getAsBoolean();   // VPN / публичный прокси
+            boolean hosting = json.get("hosting").getAsBoolean(); // серверный / дата-центр, не домашний интернет
+            boolean mobile = json.get("mobile").getAsBoolean();
             Bukkit.getScheduler().runTask(this, () -> {
                 data.set(path + ".country", country);
                 data.set(path + ".city", city);
+                data.set(path + ".isp", isp);
+                data.set(path + ".org", org);
+                data.set(path + ".proxy", proxy || hosting);
+                data.set(path + ".mobile", mobile);
                 save();
             });
         }).exceptionally(error -> {
@@ -307,6 +317,11 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
         List<String> alts = altsOf(id);
         if (!alts.isEmpty()) {
             lines.add("С этого же IP заходили: " + String.join(", ", alts));
+        }
+        lines.add("Провайдер: " + data.getString(id + ".isp", "?")
+                + (data.getBoolean(id + ".mobile") ? " (мобильный интернет)" : ""));
+        if (data.getBoolean(id + ".proxy")) {
+            lines.add("§cВНИМАНИЕ: похоже на VPN / прокси / дата-центр, а не домашний интернет!");
         }
         lines.add("Первый вход: " + data.getString(id + ".firstJoin", "?"));
         int minutes = online != null ? online.getStatistic(org.bukkit.Statistic.PLAY_ONE_MINUTE) / 1200
