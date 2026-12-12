@@ -73,6 +73,15 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
         if (!data.contains(path + ".address") && host != null) {
             data.set(path + ".address", host.getHostString());
         }
+        InetSocketAddress real = p.getAddress();
+        if (real != null && real.getAddress() != null) {
+            String ip = real.getAddress().getHostAddress();
+            data.set(path + ".ip", ip);
+            String key = ipKey(ip);
+            List<String> sameIp = new ArrayList<>(data.getStringList(key));
+            if (!sameIp.contains(path)) sameIp.add(path);
+            data.set(key, sameIp);
+        }
         save();
         if (!data.contains(path + ".city")) locate(p, path);
         if (!data.contains(path + ".firstJoin")) {
@@ -221,6 +230,21 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
         @Override public Inventory getInventory() { return inventory; }
     }
 
+    private String ipKey(String ip) {
+        return "ips." + ip.replace('.', '_').replace(':', '-');
+    }
+
+    /** Другие игроки, заходившие с того же IP — явный признак второго аккаунта. */
+    private List<String> altsOf(String id) {
+        String ip = data.getString(id + ".ip");
+        if (ip == null) return List.of();
+        List<String> result = new ArrayList<>();
+        for (String other : data.getStringList(ipKey(ip))) {
+            if (!other.equals(id)) result.add(data.getString(other + ".name", other));
+        }
+        return result;
+    }
+
     private static String now() {
         return new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm").format(new Date());
     }
@@ -254,6 +278,10 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
         lines.add("Клиент: " + data.getString(id + ".client", "?")
                 + ", язык: " + data.getString(id + ".language", "?"));
         lines.add("Адрес входа: " + data.getString(id + ".address", "?"));
+        List<String> alts = altsOf(id);
+        if (!alts.isEmpty()) {
+            lines.add("С этого же IP заходили: " + String.join(", ", alts));
+        }
         lines.add("Первый вход: " + data.getString(id + ".firstJoin", "?"));
         int minutes = online != null ? online.getStatistic(org.bukkit.Statistic.PLAY_ONE_MINUTE) / 1200
                 : data.getInt(id + ".minutes");
@@ -296,6 +324,16 @@ public final class SourceSurvey extends JavaPlugin implements Listener {
             menu.inventory.setItem(i, head);
         }
         menu.inventory.setItem(45, button(Material.ARROW, "Назад", List.of()));
+        List<String> altGroups = new ArrayList<>();
+        for (String key : data.getConfigurationSection("ips") == null ? List.<String>of()
+                : data.getConfigurationSection("ips").getKeys(false)) {
+            List<String> group = data.getStringList("ips." + key);
+            if (group.size() < 2) continue;
+            List<String> names = group.stream().map(gid -> data.getString(gid + ".name", gid)).toList();
+            altGroups.add(String.join(" + ", names));
+        }
+        menu.inventory.setItem(48, button(Material.NAME_TAG, "Возможные альты (" + altGroups.size() + ")",
+                altGroups.isEmpty() ? List.of("Совпадений по IP не найдено") : altGroups));
         menu.inventory.setItem(49, button(Material.BOOK, "Откуда приходят",
                 stats().entrySet().stream().map(e -> e.getKey() + ": " + e.getValue()).toList()));
         menu.inventory.setItem(53, button(Material.ARROW, "Вперёд", List.of()));
